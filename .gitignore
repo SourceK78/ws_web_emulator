@@ -1,0 +1,6 @@
+dist/
+app/
+venv/
+__pycache__/
+*.ws
+*.wsc
