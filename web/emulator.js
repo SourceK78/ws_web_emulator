@@ -6,6 +6,8 @@ const EMULATOR_PATH = '/static/emulator/';
 // Bits of the core's joypad
 const PAD = { B: 0, START: 3, X1: 4, X3: 5, X4: 6, X2: 7, A: 8, Y4: 10, Y2: 11, Y3: 12, Y1: 13 };
 
+const MAX_SAVE_FILE = 1024 * 1024;
+
 /** Save data by ROM, in IndexedDB */
 const saveStore = {
     async run(mode, action) {
@@ -66,7 +68,10 @@ class EmulatorPort {
         const rate = await new Promise((resolve, reject) => {
             this.worker.onerror = event => reject(new Error(event.message || 'The emulator did not start'));
             this.worker.onmessage = ({ data }) => {
-                if (data.type === 'ready') resolve(data.rate);
+                if (data.type === 'ready') {
+                    this.newSave = data.newSave;
+                    resolve(data.rate);
+                }
                 else if (data.type === 'error') reject(new Error(data.message));
                 else this.receive(data);
             };
@@ -86,8 +91,13 @@ class EmulatorPort {
         if (message.type === 'link') {
             try { this.output.enqueue(new Uint8Array([message.value])); } catch (e) { /* closed */ }
         } else if (message.type === 'save') {
-            saveStore.store(this.saveKey, message.data)
-                .catch(error => this.log(`Could not keep the save data: ${error.message}`, 'warning'));
+            const kept = saveStore.store(this.saveKey, message.data);
+            if (!this.asked) {      // so that the browser does not delete it when space runs out
+                this.asked = true;
+                navigator.storage?.persist?.().catch(() => { });
+            }
+            kept.catch(error => this.log(`Could not keep the save data: ${error.message}`, 'warning'));
+            this.saveReceived?.(kept.then(() => message.data));
         } else if (message.type === 'stopped') {
             this.stopped?.();
         }
@@ -102,6 +112,62 @@ class EmulatorPort {
             link[at] = value;
             Atomics.store(control, C.LINK_WRITE, at = next);
         }
+    }
+
+    // ----- Save data as a file -----
+
+    /** Resolves with the save data once it is stored in the browser. */
+    requestSave(request) {
+        if (!this.newSave.length) throw new Error('This game has no save data');
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('The emulator did not answer')), 5000);
+            this.saveReceived = kept => {
+                clearTimeout(timer);
+                this.saveReceived = null;
+                resolve(kept);
+            };
+            Atomics.store(this.shared.control, C.SAVE, request);
+        });
+    }
+
+    /** Offers the save data as a file, in the format of other emulators (.sav, .srm). */
+    async exportSave() {
+        const data = await this.requestSave(1);
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+        link.download = this.name.replace(/\.[^.]*$/, '') + '.sav';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        return link.download;
+    }
+
+    /**
+     * Reads save data of cartridge dumpers and other emulators. All hold the plain contents of the
+     * cartridge's memory, but some files are longer than the memory:
+     * - Save type 1 is 8 KB here and in Mednafen, and 32 KB in ares and in the chips of real cartridges.
+     * - The rest may be blank, or repeat the memory.
+     * Throws if the file cannot be save data of this game. `dropped` tells that the rest held other data.
+     */
+    async readSave(file) {
+        const size = this.newSave.length;
+        if (!size) throw new Error('This game has no save data');
+        const wrong = () => new Error(
+            `${file.name} is not save data of this game: it has ${file.size} bytes instead of ${size}`);
+        if (file.size < size || file.size % size || file.size > MAX_SAVE_FILE) throw wrong();
+
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const data = bytes.slice(0, size);
+        const rest = bytes.subarray(size);
+        const dropped = !rest.every(value => value === rest[0])
+            && !rest.every((value, i) => value === data[i % size]);
+        if (dropped && !(size === 8192 && file.size === 32768)) throw wrong();
+        return { data, dropped };
+    }
+
+    /** Replaces the save data and restarts the game. */
+    async importSave(data) {
+        this.newSave.set(data);
+        await this.requestSave(2);
     }
 
     // ----- Screen -----

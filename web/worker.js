@@ -46,16 +46,23 @@ onmessage = async ({ data: { memory, rom, save } }) => {
         const saved = () => core.HEAPU8.subarray(core._ws_save_data(), core._ws_save_data() + saveSize);
         if (save && saveSize) saved().set(save.subarray(0, saveSize));
         let lastSave = saveSize ? saved().slice() : null;
-        const keepSave = () => {
+        const newSave = new Uint8Array(new SharedArrayBuffer(saveSize));    // written by the page
+        const keepSave = (always = false) => {
             const now = saveSize ? saved() : null;
-            if (now && now.some((value, i) => value !== lastSave[i])) {
+            if (now && (always || now.some((value, i) => value !== lastSave[i]))) {
                 lastSave = now.slice();
                 postMessage({ type: 'save', data: lastSave });
             }
         };
-        postMessage({ type: 'ready', rate });
+        postMessage({ type: 'ready', rate, newSave });
 
         for (let frame = 1; !Atomics.load(control, C.STOP); frame++) {
+            const request = Atomics.exchange(control, C.SAVE, 0);
+            if (request === 2) {
+                saved().set(newSave);
+                core._ws_reset();
+            }
+            if (request) keepSave(true);
             if (Atomics.exchange(control, C.RESET, 0)) core._ws_reset();
             core._ws_run(Atomics.load(control, C.BUTTONS));
 

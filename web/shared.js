@@ -8,7 +8,8 @@ const C = {
     PICTURE: 5,                 // frames drawn; the lowest bit tells which buffer is complete
     SOUND_WRITE: 6, SOUND_READ: 7,
     SLEEP: 8,                   // always 0; the worker sleeps on it
-    LAG: 9                      // ms the emulation fell behind and gave up
+    LAG: 9,                     // ms the emulation fell behind and gave up
+    SAVE: 10                    // asks for the save data (1), or to replace it and restart (2)
 };
 const CONTROL_BYTES = 64;
 const SHARED_BYTES = CONTROL_BYTES + LINK_SIZE + SOUND_SIZE * 4 + WIDTH * HEIGHT * 2 * 2;

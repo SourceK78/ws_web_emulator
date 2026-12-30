@@ -34,7 +34,8 @@ In GunPey, one player chooses `2 PLAYER` first, and the other one two or three s
 Limits:
 
 - The emulation may slow down in a hidden tab.
-- After reloading the page, the ROM has to be chosen again. Save data is kept in the browser and is lost if the site's data is deleted.
+- After reloading the page, the ROM has to be chosen again.
+- Save data is kept in the browser (IndexedDB), separately for each ROM, and is lost if the site's data is deleted. `Export Save` writes it to a `.sav` file, and `Import Save` reads one and restarts the game. Use them for backups and to move to another device. The file is the plain contents of the cartridge's save memory (SRAM or EEPROM), as cartridge dumpers and other emulators use it, for example RetroArch's `.srm` with this core. `Import Save` also accepts longer files if the rest is blank or repeats the data, and 32 KB files for games with 8 KB (save type 1), of which it uses the first 8 KB.
 - Tested with Edge on Windows and with an Android phone. iPhones have not been tested.
 
 ## Build
